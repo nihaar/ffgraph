@@ -1,0 +1,39 @@
+# Runtime data and model outputs
+ffgraph/data/raw/
+ffgraph/data/proc/
+ffgraph/data/proc_v1/
+ffgraph/out/*
+!ffgraph/out/README.md
+
+# Scrapes, snapshots, caches, binaries
+*.parquet
+*.pkl
+*.pickle
+*.html
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Logs and editor junk
+*.log
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Accidental large dumps
+accuracy/snapshots/
+accuracy/backup_*/
+accuracy/dl/
+accuracy/dl_pfr/
+accuracy/week13_review/raw/
+accuracy/*eval_rows*.csv
+accuracy/espn_proj_*.csv
+accuracy/v2_preds_*.csv
