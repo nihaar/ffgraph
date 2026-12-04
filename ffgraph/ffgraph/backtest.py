@@ -24,7 +24,7 @@ def fp_archive(season=2025):
 
 
 def run(season=2025, weeks=range(1, 19), cfg=None, tag=""):
-    r = pd.read_parquet(os.path.join(data.PROC, "roles.parquet"))
+    r = model.load_roles()
     rows, recs_all, pri_hist = [], [], []
     for w in weeks:
         hist = r[(r.season < season) | ((r.season == season) & (r.week < w))]

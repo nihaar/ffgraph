@@ -1,5 +1,10 @@
 # ffgraph: injury-impact dependency graph (v1 production + v2 trait model + calibrated baselines)
 
+> **Note for forks:** this is the long-form method write-up from the original (half-PPR, 2-QB) league. Numbers and example players
+> below are from that league and its 2022-2026 backtests. The code now reads scoring and league settings from `config.yaml`
+> (see the top-level [README](../README.md)); the model column is still named `half` and holds your league's points.
+
+
 This model estimates how one player's absence (QB, RB, WR, TE, or a starting offensive lineman) changes his teammates' half-PPR output. It uses those estimates to adjust trailing-average weekly projections and then compares the adjusted ranks to FantasyPros ECR.
 
 ## Data (all public, cached in `data/raw/`)

@@ -1,6 +1,7 @@
 """Download + assemble nflverse data into a player-team-game table."""
 import os, glob, json, subprocess
 import numpy as np, pandas as pd
+from . import config
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
@@ -30,6 +31,47 @@ def download(seasons=SEASONS, refresh_current=True):
     if not os.path.exists(out):
         subprocess.run(["curl", "-sfL", "-o", out,
                         "https://github.com/dynastyprocess/data/raw/master/files/db_fpecr.parquet"], check=False)
+
+
+def league_points(st):
+    """League-scored fantasy points per player-game (non-kickers), from the scoring block in config.yaml.
+
+    Starts from nflverse's ``fantasy_points`` (standard scoring) and adds the difference for every stat whose league
+    value differs from nflverse's, so the default half-PPR config reproduces the original ``fantasy_points + 0.5*rec``.
+    The column is still called ``half`` throughout the codebase for historical reasons; it holds *your* league's points.
+    """
+    w = config.scoring_weights()
+    f = lambda c: st[c].fillna(0) if c in st else 0
+    D = config.NFLVERSE_DEFAULTS
+    pts = st.fantasy_points.fillna(0) + w["reception"] * f("receptions")
+    pts = pts + (w["pass_yd"] - D["pass_yd"]) * f("passing_yards") + (w["pass_td"] - D["pass_td"]) * f("passing_tds")
+    pts = pts + (w["pass_int"] - D["pass_int"]) * f("passing_interceptions")
+    pts = pts + (w["rush_yd"] - D["rush_yd"]) * f("rushing_yards") + (w["rush_td"] - D["rush_td"]) * f("rushing_tds")
+    pts = pts + (w["rec_yd"] - D["rec_yd"]) * f("receiving_yards") + (w["rec_td"] - D["rec_td"]) * f("receiving_tds")
+    lost = f("sack_fumbles_lost") + f("rushing_fumbles_lost") + f("receiving_fumbles_lost")
+    pts = pts + (w["fumble_lost"] - D["fumble_lost"]) * lost
+    if w["te_reception_bonus"]:
+        pts = pts + w["te_reception_bonus"] * f("receptions") * (st.position == "TE")
+    return pts
+
+
+def _check_scoring_cache():
+    """Processed tables (and backtests derived from them) bake in the scoring; reset them if the config changed."""
+    sig_path = os.path.join(PROC, "scoring.json")
+    sig = config.scoring_signature()
+    os.makedirs(PROC, exist_ok=True)
+    if os.path.exists(sig_path):
+        old = json.load(open(sig_path))
+    else:   # legacy cache from before configurable scoring: it was half-PPR
+        old = config.scoring_signature({"scoring": {"preset": "half", "overrides": {}}}) if glob.glob(
+            os.path.join(PROC, "*.parquet")) else sig
+    if old != sig:
+        print("scoring config changed; clearing processed caches and backtest outputs")
+        for f in glob.glob(os.path.join(PROC, "*.parquet")):
+            os.remove(f)
+        for f in glob.glob(os.path.join(ROOT, "out", "backtest_*")) + glob.glob(os.path.join(ROOT, "out", "edge_betas_*")):
+            os.remove(f)
+    json.dump(sig, open(sig_path, "w"))
 
 
 def _rd(name):
@@ -64,7 +106,7 @@ def load_schedule():
 
 def build(force=False):
     """Returns player-team-game table (one row per rostered player per team game)."""
-    os.makedirs(PROC, exist_ok=True)
+    _check_scoring_cache()
     cache = os.path.join(PROC, "ptg.parquet")
     if os.path.exists(cache) and not force:
         return pd.read_parquet(cache), pd.read_parquet(os.path.join(PROC, "teamgames.parquet"))
@@ -89,7 +131,7 @@ def build(force=False):
         snap_pos=("position", "first"))
 
     st = st.rename(columns={"player_id": "gsis_id"})
-    st["half"] = st.fantasy_points.fillna(0) + 0.5 * st.receptions.fillna(0)
+    st["half"] = league_points(st)
     kp = kicker_points(st)
     st.loc[st.position == "K", "half"] = kp[st.position == "K"]
     st["k_att"] = st.fg_att.fillna(0) + st.pat_att.fillna(0)
