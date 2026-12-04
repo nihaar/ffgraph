@@ -18,11 +18,15 @@ def download(seasons=SEASONS, refresh_current=True):
     for y in seasons:
         files += [f"stats_player/stats_player_week_{y}", f"snap_counts/snap_counts_{y}",
                   f"injuries/injuries_{y}", f"pbp/play_by_play_{y}",
-                  f"weekly_rosters/roster_weekly_{y}", f"depth_charts/depth_charts_{y}"]
-    files += ["players/players", "schedules/games"]
+                  f"weekly_rosters/roster_weekly_{y}", f"depth_charts/depth_charts_{y}",
+                  f"ftn_charting/ftn_charting_{y}"]                   # used by traits.py
+        if y < 2026:                                                  # participation is not published for 2026
+            files.append(f"pbp_participation/pbp_participation_{y}")
+    files += ["players/players", "schedules/games", "nextgen_stats/ngs_passing", "nextgen_stats/ngs_receiving",
+              "nextgen_stats/ngs_rushing"]
     for f in files:
         out = os.path.join(RAW, os.path.basename(f).replace("games", "schedules") + ".parquet")
-        cur = str(max(seasons)) in f or "players" in f or "games" in f
+        cur = str(max(seasons)) in f or "players" in f or "games" in f or "ngs_" in f
         if os.path.exists(out) and not (refresh_current and cur):
             continue
         subprocess.run(["curl", "-sfL", "-o", out, f"{REL}/{f}.parquet"], check=True)
