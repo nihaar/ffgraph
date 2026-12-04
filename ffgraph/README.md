@@ -3,6 +3,8 @@
 > **Note for forks:** this is the long-form method write-up from the original (half-PPR, 2-QB) league. Numbers and example players
 > below are from that league and its 2022-2026 backtests. The code now reads scoring and league settings from `config.yaml`
 > (see the top-level [README](../README.md)); the model column is still named `half` and holds your league's points.
+> `/workspace/...` paths, weekly review files (`week*_review.md`) and saved FantasyPros pages mentioned below are the author's local
+> working files and are not in this repo; the weekly pipeline now fetches what it needs at runtime and `run_weekly.sh` replaces the manual steps.
 
 
 This model estimates how one player's absence (QB, RB, WR, TE, or a starting offensive lineman) changes his teammates' half-PPR output. It uses those estimates to adjust trailing-average weekly projections and then compares the adjusted ranks to FantasyPros ECR.
