@@ -37,7 +37,7 @@ def sync(cfg=None, write=True):
     return roster
 
 
-if __name__ == "__main__":
+def main():
     r = sync()
     for n, t, p in r["players"]:
         print(f"{p:3} {t:4} {n}")

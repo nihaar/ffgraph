@@ -1,0 +1,12 @@
+player,pos,team,expert_rank_pos,model_rank_pos,baseline_pts,model_proj_pts,injury_adj_pts,inj_status,reason
+Dak Prescott,QB,DAL,8,1,20.93,20.93,0.0,Active,
+Jahmyr Gibbs,RB,DET,1,1,27.78,27.78,0.0,Active,
+James Cook III,RB,BUF,5,3,18.38,18.48,0.1,Active,DJ Moore(WR1-back) +1%
+Bijan Robinson,RB,ATL,2,6,16.25,16.62,0.37,Active,Brian Robinson(RB2) +2%
+CeeDee Lamb,WR,DAL,4,1,15.73,15.33,-0.4,Active,Jake Ferguson(TE1-back) -3%
+Ja'Marr Chase,WR,CIN,3,5,12.98,12.98,0.0,Active,
+Amon-Ra St. Brown,WR,DET,2,7,12.58,12.58,0.0,Active,
+Tee Higgins,WR,CIN,62,10,12.05,12.05,0.0,Questionable,
+Trey McBride,TE,ARI,1,1,10.39,10.45,0.06,Active,Kendrick Bourne(WR2) -3%; Michael Wilson(WR1) +3%
+George Kittle,TE,SF,2,2,10.83,9.61,-1.23,,Deebo Samuel Sr.(WR2) -5%; Colton McKivitz(OL) -5%; Mike Evans(WR1-back) -2%
+Ka'imi Fairbairn,K,HOU,4,3,12.32,12.24,-0.09,Active,
