@@ -24,7 +24,7 @@ def prepare(season, weeks=range(1, 19), force=False):
     ab = pd.read_csv(os.path.join(OUT, f"backtest_{season}{TAG}_edges_applied.csv")).dropna(subset=["log_factor"])
     ab = ab[ab.week.isin(list(weeks))].assign(kind="absence")
     ab["x"] = ab.f_present
-    r = pd.read_parquet(os.path.join(data.PROC, "roles.parquet"))
+    r = model.load_roles()
     rets = []
     for w in weeks:
         hist = r[(r.season < season) | ((r.season == season) & (r.week < w))]

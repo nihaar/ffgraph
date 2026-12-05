@@ -1,0 +1,59 @@
+# ffgraph league config.
+#
+#   cp config.example.yaml config.yaml     # config.yaml is gitignored
+#
+# ffgraph reads config.yaml (repo root) and falls back to this file if it is missing.
+# Override the location with the FFGRAPH_CONFIG environment variable.
+# Never put cookies or tokens here; secrets go in environment variables (see .env.example).
+
+# --- Your league -------------------------------------------------------------
+league:
+  platform: manual        # manual | sleeper | espn   (yahoo: not implemented yet, see README)
+  league_id: ""           # sleeper: the long numeric id in the league URL; espn: the leagueId= value
+  team_id: ""             # sleeper: your user_id, username, or roster_id; espn: the teamId= value
+  season: 2026
+  name: "My Team"         # label used in reports
+
+# --- Scoring -------------------------------------------------------------------
+# preset sets points per reception: ppr = 1, half = 0.5, standard = 0.
+# Anything under `overrides` replaces the nflverse default for that stat.
+# nflverse defaults: pass_yd 0.04, pass_td 4, pass_int -2, rush_yd 0.1, rush_td 6,
+#                    rec_yd 0.1, rec_td 6, fumble_lost -2, te_reception_bonus 0
+scoring:
+  preset: half            # ppr | half | standard
+  overrides: {}
+  #  pass_td: 6           # e.g. 6-point passing TDs
+  #  te_reception_bonus: 0.5   # TE premium: extra points per TE reception
+
+# --- Lineup slots ----------------------------------------------------------------
+# Used by `python -m ffgraph.lineup` (start/sit helper).
+#   FLEX = RB/WR/TE, SUPERFLEX = QB/RB/WR/TE, RB_WR = RB/WR, WR_TE = WR/TE
+# Two-QB league: set QB: 2 (or SUPERFLEX: 1).
+slots:
+  QB: 1
+  RB: 2
+  WR: 2
+  TE: 1
+  FLEX: 1
+  SUPERFLEX: 0
+  RB_WR: 0
+  WR_TE: 0
+  K: 1
+  DST: 1
+  BENCH: 6
+
+# --- Optional ----------------------------------------------------------------------
+keepers:
+  enabled: false
+  max_keepers: 0
+faab:
+  enabled: false
+  budget: 100             # remaining budget; informational
+
+# Extra NFL teams to list in the weekly report (e.g. a team with a key injury): [BAL, CIN]
+report:
+  watch_teams: []
+
+# Roster file written by `python -m ffgraph.leagues` (or hand-edited for platform: manual).
+# Relative paths are resolved from the repo root.
+roster_path: ffgraph/roster.json

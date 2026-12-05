@@ -233,3 +233,14 @@ def return_edges(cur, out_ids, prim, hist, base_games):
                 recs.append(dict(team=a.team, A=a.gsis_id, A_name=a["name"], A_role=prim[a.gsis_id], B=b.gsis_id,
                                  B_name=b["name"], B_role=b.role, f_present=f))
     return pd.DataFrame(recs)
+
+
+def load_roles():
+    """Cached role-assigned player-game table (data/proc/roles.parquet); built on first use."""
+    import os
+    from . import data
+    f = os.path.join(data.PROC, "roles.parquet")
+    d, _ = data.build()                      # also resets caches if the scoring config changed
+    if not os.path.exists(f):
+        assign_roles(d).to_parquet(f)
+    return pd.read_parquet(f)

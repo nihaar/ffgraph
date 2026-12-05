@@ -1,6 +1,6 @@
 """With/without splits from player-team-game table (2022-2026). A absent = rostered on team that week but inactive (0 snaps/touches)."""
 import pandas as pd, numpy as np, os, sys
-ROOT='/workspace/ffgraph'
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 d=pd.read_parquet(f'{ROOT}/data/proc/ptg.parquet')
 def ww(team, A, seasons=range(2022,2027), minp=1, tmap=None, B=None, qb=None):
     t=d[(d.team==team)&d.season.isin(list(seasons))]

@@ -1,0 +1,16 @@
+Sample Team - week 13 lineup (half scoring)
+
+slot      player                pos team   base  proj  status       why
+QB        Dak Prescott          QB  DAL    20.9  20.9  Active       
+RB        Jahmyr Gibbs          RB  DET    27.8  27.8  Active       
+RB        James Cook            RB  BUF    18.4  18.5  Active       DJ Moore(WR1-back) +1%
+WR        CeeDee Lamb           WR  DAL    15.7  15.3  Active       Jake Ferguson(TE1-back) -3%
+WR        Ja'Marr Chase         WR  CIN    13.0  13.0  Active       
+TE        Trey McBride          TE  ARI    10.4  10.5  Active       Kendrick Bourne(WR2) -3%; Michael Wilson(WR1) +3%
+K         Ka'imi Fairbairn      K   HOU    12.3  12.2  Active       
+FLEX      Bijan Robinson        RB  ATL    16.2  16.6  Active       Brian Robinson(RB2) +2%
+
+bench / out:
+  Amon-Ra St. Brown     WR  DET    12.6  12.6  
+  Tee Higgins           WR  CIN    12.1  12.1  
+  George Kittle         TE  SF     10.8   9.6  
