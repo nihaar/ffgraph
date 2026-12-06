@@ -209,7 +209,7 @@ local. Do not `git add -f` them.
 
 ## Backtesting
 
-Current production accuracy, how it is measured, and the exact commands to reproduce it: [`ACCURACY.md`](ACCURACY.md).
+Current production accuracy, how it is measured, and the exact commands to reproduce it: [`ACCURACY.md`](ACCURACY.md). Its experiments section covers the walk-forward experiment log (`python3 -m ffgraph.experiments`, 2023–2025 holdouts): ECR blend, Vegas/injury/depth-chart, usage-first, role-change and team-edge candidates, plus start/sit hit rate and interval coverage.
 
 Holdout entry points (from `ffgraph/` with `PYTHONPATH=.`):
 

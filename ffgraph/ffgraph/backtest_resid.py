@@ -11,10 +11,18 @@ def load(season, tag="_v1_season_all"):
     return bt, rc
 
 if __name__ == "__main__":
-    test = int(sys.argv[1]) if len(sys.argv) > 1 else 2025
-    tag = sys.argv[2] if len(sys.argv) > 2 else "_v1_season_all"     # e.g. _v1_fb (fallback-role variant)
+    # --from2022: train on every completed season from 2022 (needs backtest.run(2022, ...) rows) instead of 2024-25;
+    # used by ffgraph.experiments so 2023/2024 can be holdouts. Outputs get a "_from2022" suffix.
+    from2022 = "--from2022" in sys.argv
+    argv = [a for a in sys.argv if a != "--from2022"]
+    test = int(argv[1]) if len(argv) > 1 else 2025
+    tag = argv[2] if len(argv) > 2 else "_v1_season_all"     # e.g. _v1_fb (fallback-role variant)
     sfx = "" if tag == "_v1_season_all" else tag
-    train_seasons = [s for s in (2024, 2025) if s < test]
+    if from2022:
+        sfx += "_from2022"
+        train_seasons = [s for s in range(2022, test) if os.path.exists(os.path.join(OUT, f"backtest_{s}{tag}_rows.csv"))]
+    else:
+        train_seasons = [s for s in (2024, 2025) if s < test]
     tr = [load(s, tag) for s in train_seasons]
     bt_t, rc_t = load(test, tag)
     outs, recs_out = [], []
