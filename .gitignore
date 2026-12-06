@@ -19,6 +19,7 @@ venv/
 env/
 .env
 .env.*
+!.env.example
 
 # Logs and editor junk
 *.log
@@ -37,3 +38,26 @@ accuracy/week13_review/raw/
 accuracy/*eval_rows*.csv
 accuracy/espn_proj_*.csv
 accuracy/v2_preds_*.csv
+
+# --- League / personal artifacts (local only; see README "What is not in git") ---
+config.yaml
+.env
+ffgraph/roster.json
+ffgraph/out/*
+!ffgraph/out/README.md
+accuracy/*.csv
+accuracy/*.md
+accuracy/week*_review/
+ffgraph/verify_prod_calib.csv
+ffgraph/run_w9_modelonly.py
+ffgraph/news_projections/*.json
+ffgraph/news_projections/*.html
+ffgraph/news_projections/*.pkl
+ffgraph/news_projections/src_*/
+ffgraph/news_projections/build_snapshot.py
+ffgraph/news_projections/scan.py
+ffgraph/news_projections/diff_inj.py
+ffgraph/news_projections/tx_fp_check.py
+# third-party expert data, fetched at runtime
+**/fp/
+*.html

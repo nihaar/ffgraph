@@ -1,7 +1,7 @@
 """Weekly run: current injury report -> OUT set -> graph-adjusted projections -> compare to FantasyPros ECR."""
 import os, re, json, glob, sys, warnings, datetime
 import numpy as np, pandas as pd, requests
-from . import resid2, data, model, graph, resid, backtest, calib
+from . import resid2, data, model, graph, resid, backtest, calib, config, fetch
 from .names import norm, FP_TEAM
 warnings.filterwarnings("ignore")
 OUT = os.path.join(data.ROOT, "out")
@@ -44,9 +44,21 @@ def parse_fp(path):
     return df, d.get("scoring"), d.get("last_updated")
 
 
+def ensure_backtests(seasons=(2023, 2024, 2025)):
+    """Walk-forward backtests for completed seasons are training data for the edge weights. They are derived from
+    nflverse data and your scoring config, so they are generated on first use (a few minutes) and cached in out/."""
+    for s in seasons:
+        need = [f"backtest_{s}_v1_season_all_{x}.csv" for x in ("rows", "edges_applied")]
+        if not all(os.path.exists(os.path.join(OUT, n)) for n in need):
+            print(f"[week] building {s} walk-forward backtest (first run only)...", flush=True)
+            backtest.run(season=s, weeks=range(1, 19), cfg=dict(same_season=True), tag="_v1_season_all")
+
+
 def train_betas(season, week):
     """Edge weights trained on walk-forward residuals: 2024, 2025 full seasons + current season weeks < week."""
     tag = "_v1_season_all"
+    os.makedirs(OUT, exist_ok=True)
+    ensure_backtests()
     f = os.path.join(OUT, f"backtest_{season}{tag}_rows.csv")
     need = True
     if os.path.exists(f):
@@ -82,8 +94,10 @@ def train_betas_v2(season, week):
     return beta
 
 
-def run(season=2026, week=8, espn_path=None, extra_out=(), tag="", fp_glob="/workspace/fp8_{p}.html",
-        k_path="/workspace/k8.html"):
+def run(season=None, week=8, espn_path=None, extra_out=(), tag="", fp_glob=None, k_path=None, ecr=True):
+    """fp_glob/k_path: saved FantasyPros pages ({p} = qb/rb/wr/te). Default: fetch current-week pages at runtime
+    (data/raw/fp/). If they are unavailable (or ecr=False) the run still produces model projections, without ECR columns."""
+    season = season or config.default_season()
     d, tg = data.build()
     r = model.assign_roles(d)
     hist = r[(r.season < season) | ((r.season == season) & (r.week < week))]
@@ -169,10 +183,22 @@ def run(season=2026, week=8, espn_path=None, extra_out=(), tag="", fp_glob="/wor
         pri.to_csv(os.path.join(OUT, f"role_priors_{season}_w{week:02d}.csv"), index=False)
     # FantasyPros ECR compare
     fps = []
-    for p in ["qb", "rb", "wr", "te"]:
-        df, sc, lu = parse_fp(fp_glob.format(p=p)); df["pos"] = p.upper(); df["scoring"] = sc; fps.append(df)
-    df, sc, lu = parse_fp(k_path); df["pos"] = "K"; df["scoring"] = sc; fps.append(df)
-    fp = pd.concat(fps)
+    if fp_glob is None and ecr:
+        paths = fetch.fetch_fp(week)
+        if paths:
+            fp_glob = os.path.join(fetch.FP_DIR, f"week{week:02d}_{{p}}.html"); k_path = paths["k"]
+    if fp_glob is None or k_path is None:
+        print("[week] no expert (ECR) data: outputs contain model projections only")
+        # model-only: one row per modelled player, ECR columns left empty
+        fp = adj[["name", "nk", "team", "pos"]].rename(columns={"name": "player_name"}).drop_duplicates(["nk", "team", "pos"])
+        for c in ["rank_ecr", "pos_rank", "r2p_pts", "rank_std"]:
+            fp[c] = np.nan
+        fp["player_opponent"] = None; fp["scoring"] = None
+    else:
+        for p in ["qb", "rb", "wr", "te"]:
+            df, sc, lu = parse_fp(fp_glob.format(p=p)); df["pos"] = p.upper(); df["scoring"] = sc; fps.append(df)
+        df, sc, lu = parse_fp(k_path); df["pos"] = "K"; df["scoring"] = sc; fps.append(df)
+        fp = pd.concat(fps)
     fp = fp[["player_name", "nk", "team", "pos", "rank_ecr", "pos_rank", "r2p_pts", "player_opponent", "scoring", "rank_std"]]
     played_games = tg[(tg.season == season) & (tg.week == week) & tg.played].team
     adj["game_already_played"] = adj.team.isin(set(played_games))
@@ -206,11 +232,12 @@ def run(season=2026, week=8, espn_path=None, extra_out=(), tag="", fp_glob="/wor
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--season", type=int, default=2026)
+    ap.add_argument("--season", type=int, default=None, help="default: season from config.yaml")
     ap.add_argument("--week", type=int, default=8)
     ap.add_argument("--espn", default=None, help="saved ESPN injuries JSON; default = fetch live")
-    ap.add_argument("--fp", default="/workspace/fp{week}_{{p}}.html", help="FantasyPros saved pages, {p} in qb/rb/wr/te")
-    ap.add_argument("--k", default="/workspace/k{week}.html")
+    ap.add_argument("--fp", default=None, help="saved FantasyPros pages, e.g. 'mypages/wk{week}_{{p}}.html' ({p}: qb/rb/wr/te); default: fetch at runtime")
+    ap.add_argument("--k", default=None, help="saved FantasyPros kicker page")
+    ap.add_argument("--no-ecr", action="store_true", help="skip expert ranks entirely")
     ap.add_argument("--out", nargs="*", default=[], help="extra gsis_ids to force OUT (scenario)")
     ap.add_argument("--lamar-out", action="store_true")
     ap.add_argument("--tag", default="")
@@ -218,5 +245,6 @@ if __name__ == "__main__":
     extra = list(a.out) + (["00-0034796"] if a.lamar_out else [])
     tag = a.tag or ("_lamar_out" if a.lamar_out else ("_scenario" if a.out else ""))
     m, adj, recs, outs, un, epath = run(season=a.season, week=a.week, extra_out=extra, tag=tag, espn_path=a.espn,
-                                        fp_glob=a.fp.format(week=a.week), k_path=a.k.format(week=a.week))
+                                        fp_glob=a.fp.format(week=a.week) if a.fp else None,
+                                        k_path=a.k.format(week=a.week) if a.k else None, ecr=not a.no_ecr)
     print("injury file:", epath, "| key outs:", len(outs), "| unmatched ECR top:", len(un))

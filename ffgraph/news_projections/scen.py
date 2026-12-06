@@ -1,11 +1,13 @@
 """Bye-team / ROS scenario: apply ffgraph production edge weights (ridge betas) to a team whose teammates are out, for named beneficiaries.
 Uses raw trailing baseline (not calibrated) -- ROS/bye teams are outside week.run's current-week frame."""
 import sys, os, warnings; warnings.filterwarnings('ignore')
-sys.path.insert(0,'/workspace/ffgraph')
+sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd, numpy as np
 from ffgraph import model, resid, data
 R=pd.read_parquet(os.path.join(data.PROC,'roles.parquet'))
-BETA=pd.read_csv('/workspace/ffgraph/out/edge_betas_2026_w11.csv').set_index('feat')
+import glob
+_B=sorted(glob.glob(os.path.join(data.ROOT,'out','edge_betas_2026_w*.csv')))  # produced by ffgraph.week
+BETA=pd.read_csv([b for b in _B if 'v2' not in b][-1]).set_index('feat')
 def scen(team, out_names, bens, W=11, season=2026, force_role=None):
     hist=R[(R.season<season)|((R.season==season)&(R.week<W))]
     pairs,pri=model.fit_edges(hist); base,bg=model.baseline(hist,season=season)

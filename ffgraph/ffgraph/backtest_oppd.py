@@ -23,9 +23,8 @@ def predict(r, test, cols, p, walk=True):
 
 
 def rows_for(test):
-    r = calib.build_rows(tuple(range(test - 2, test + 1)))
-    f = oppd.build(calib.build_rows((2022, 2023, 2024, 2025, 2026)))
-    r = oppd.attach(r, f)
+    # add_opp/attach rebuilds x_* opponent terms and drops extras; add_extra then adds x_imp, x_q, x_seed.
+    r = calib.add_extra(calib.add_opp(calib.build_rows(tuple(range(test - 2, test + 1)))))
     r = r[r.n_games >= 3].copy()
     xc = [c for c in r if c.startswith("x_")]
     r[xc] = r[xc].fillna(0)

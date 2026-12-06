@@ -76,7 +76,7 @@ def main(test=2025):
 def pipeline(test=2025):
     """Full production pipeline before vs after: v1 graph-adjusted projections (backtest_<test>_resid_rows.csv,
     walk-forward edge betas) with the raw vs calibrated baseline underneath the same log-adjustment."""
-    r = calib.add_opp(calib.build_rows(tuple(range(test - 2, test + 1))))
+    r = calib.add_extra(calib.add_opp(calib.build_rows(tuple(range(test - 2, test + 1)))))  # x_imp/x_q/x_seed after add_opp
     cal = []
     for p, cols in calib.FEATS.items():
         q = r[(r.pos == p) & (r.season == test)]
