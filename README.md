@@ -11,7 +11,7 @@ trailing-average baseline accordingly. It then lines the result up against **Fan
 
 - Scoring is configurable (PPR / half / standard plus per-stat overrides such as 6-point passing TDs or TE premium).
 - Edge weights are fit walk-forward and every feature has to survive holdout backtests on 2022-2025 before it is kept
-  (the write-up is in [`ffgraph/README.md`](ffgraph/README.md)).
+  (the write-up is in [`ffgraph/README.md`](ffgraph/README.md)). Current baseline accuracy (MAE, RMSE, rank correlation vs a trailing average and vs FantasyPros) is in [`ACCURACY.md`](ACCURACY.md).
 - Your roster comes from Sleeper (public API), ESPN (private leagues via your own cookies) or a hand-written JSON file.
 - Everything runs locally. No accounts, no hosted service, no data leaves your machine except the public fetches
   listed under [Data sources](#data-sources-and-terms).
@@ -209,6 +209,8 @@ local. Do not `git add -f` them.
 
 ## Backtesting
 
+Current production accuracy, how it is measured, and the exact commands to reproduce it: [`ACCURACY.md`](ACCURACY.md).
+
 Holdout entry points (from `ffgraph/` with `PYTHONPATH=.`):
 
 ```bash
@@ -224,6 +226,7 @@ author's `/workspace/...` paths (TODO: parametrize), so treat them as examples.
 ## Layout
 
 ```
+ACCURACY.md              current baseline accuracy and how it is measured
 config.example.yaml      league config template (copy to config.yaml)
 .env.example             ESPN cookie variable names (copy to .env)
 examples/                sample config, roster and real output from a run

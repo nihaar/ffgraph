@@ -14,8 +14,11 @@ def fp_archive(season=2025):
     e = pd.read_parquet(f, columns=["page_type", "player", "pos", "team", "ecr", "ecr_type", "scrape_date"])
     e = e[(e.ecr_type == "wp") & e.page_type.isin(["weekly-qb", "weekly-rb", "weekly-wr", "weekly-te", "weekly-k"])]
     e["sd"] = pd.to_datetime(e.scrape_date)
-    start = pd.Timestamp(f"{season}-09-04")  # 2025 week 1 Thursday
-    e = e[(e.sd > start) & (e.sd < pd.Timestamp(f"{season+1}-01-15"))].copy()
+    sc = pd.read_parquet(os.path.join(data.RAW, "schedules.parquet"))
+    start = pd.to_datetime(sc[(sc.season == season) & (sc.game_type == "REG")].gameday.min())
+    if pd.isna(start):
+        start = pd.Timestamp(f"{season}-09-04")
+    e = e[(e.sd >= start - pd.Timedelta(days=3)) & (e.sd < pd.Timestamp(f"{season+1}-01-15"))].copy()
     e["week"] = ((e.sd - start).dt.days // 7 + 1).astype(int)
     e["team"] = e.team.replace(FP_TEAM)
     e["nk"] = e.player.map(norm)
