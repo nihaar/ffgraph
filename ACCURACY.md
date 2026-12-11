@@ -2,9 +2,11 @@
 
 How well ffgraph predicts **weekly half-PPR fantasy points** (receptions worth 0.5), and how to reproduce the numbers.
 
-The headline tables come from walk-forward runs of the scripts listed at the end, using the current production feature set in `ffgraph/calib.py` (`FEATS`). The [experiments section](#experiments-ecr-blend-and-feature-candidates-research-stack-not-yet-in-production) covers candidate improvements on 2023–2025 holdouts, including a research stack that beats out-of-sample ECR on MAE. That stack is not yet promoted to production. Nothing here is estimated by hand. Scoring is the default half-PPR config; other scoring presets have not been separately backtested.
+The headline tables below come from walk-forward runs of the scripts listed at the end, using the pre-stack production feature set in `ffgraph/calib.py` (`FEATS`; the model through Dec 10 2026). They have not been re-run for the Dec 11 stack; the experiments section has the current numbers. The [experiments section](#experiments-and-the-production-stack-ecr-blend--role-change) covers candidate improvements on 2023–2025 holdouts, including the stack (ECR blend + role-change features) that beats out-of-sample ECR on MAE and went into production on Dec 11 2026. Nothing here is estimated by hand. Scoring is the default half-PPR config; other scoring presets have not been separately backtested.
 
 ## What is predicted
+
+_Since Dec 11 2026 the QB/RB/WR/TE baseline is the stack described in the experiments section (ECR blend + role-change features); the paragraph below describes the earlier calibrated baseline that the stack builds on._
 
 For each skill player (QB, RB, WR, TE) in each regular-season game, the production model outputs a point projection. It starts from a decayed trailing average of recent games, replaces that with a calibrated blend of trailing points, volume, Vegas implied team total, opponent strength, and a few injury/starter flags, then applies a log adjustment from the injury-impact graph (teammates out or returning).
 
@@ -90,9 +92,9 @@ Versus FantasyPros on 3,905 matched rows (97%):
 
 Again the graph does not change QB MAE in this window; the QB gain versus raw trailing is from the calibrated baseline (including the new-starter seed and Questionable flag).
 
-## Experiments: ECR blend and feature candidates (research stack, not yet in production)
+## Experiments and the production stack (ECR blend + role change)
 
-`python3 -m ffgraph.experiments` runs the experiment plan below in order. It uses a stricter, longer walk-forward harness than the production tables above. **Production (`calib.FEATS`, `week.py`) is unchanged.** The kept changes exist only in `ffgraph/experiments.py` until they are promoted.
+`python3 -m ffgraph.experiments` runs the experiment plan below in order. It uses a stricter, longer walk-forward harness than the headline tables above, which describe the earlier production model (calibrated baseline + graph, before the stack below). **The two kept changes (1a + 4) were promoted to production on Dec 11 2026** as `ffgraph/stack.py` (see [Production status](#production-status)). All numbers in this section were re-run with the Week-13 QB fix N1 (`calib.SEED_CONTAM`) on, so the “old” baseline here is the model that was in production just before the switch (K1, the kicker shrinkage, does not touch QB/RB/WR/TE).
 
 **Harness.**
 
@@ -117,21 +119,21 @@ The bootstrap resamples whole (season, week) slates, 2,000 draws. This is strict
 
 ### Experiments log
 
-Δ = candidate − incumbent. Negative ΔMAE and ΔRMSE are better. The CI is the 95% cluster-bootstrap interval on the MAE **gain** (incumbent MAE − candidate MAE), so a positive interval means the candidate is better.
+Δ = candidate − incumbent. Negative ΔMAE and ΔRMSE are better. The CI is the 95% cluster-bootstrap interval on the MAE **gain** (incumbent MAE − candidate MAE), so a positive interval means the candidate is better. The pooled column is the one the keep rule uses; per-season CIs are for context.
 
 | # | Candidate | vs | 2023 ΔMAE (CI) | 2024 ΔMAE (CI) | 2025 ΔMAE (CI) | Pooled gain (CI) | ΔRMSE 23/24/25 | Δρ 23/24/25 | 2026 wk1–12 ΔMAE (CI) | Result |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1a | ECR as base: OOS log-ECR map + learned per-position blend with the model features, graph multiplier after | prod+graph | −0.076 (0.024, 0.131) | −0.051 (0.023, 0.079) | −0.080 (0.045, 0.118) | 0.069 (0.044, 0.094) | −0.100 / −0.079 / −0.133 | +0.023 / +0.016 / +0.031 | −0.106 (0.053, 0.163) | **Kept** |
-| 1b | Same as 1a, but graph as a learned feature instead of a multiplier | 1a | +0.014 (−0.028, −0.002) | +0.010 (−0.019, −0.002) | +0.015 (−0.021, −0.010) | −0.013 (−0.019, −0.008) | +0.006 / −0.003 / −0.000 | +0.000 / −0.001 / −0.000 | +0.011 (−0.021, 0.000) | Dropped |
-| 2a | Vegas: implied-total deviation for all positions + team spread × baseline | 1a | −0.009 (0.004, 0.015) | +0.003 (−0.010, 0.003) | +0.002 (−0.007, 0.003) | 0.001 (−0.002, 0.005) | −0.008 / +0.001 / +0.003 | +0.000 / −0.001 / +0.001 | −0.002 (−0.004, 0.007) | Dropped |
-| 2b | Final injury report for all positions (Questionable, Doubtful, final-day Limited / DNP × baseline), with Q-inactive training rows for all positions | 1a | +0.001 (−0.010, 0.010) | −0.004 (−0.007, 0.016) | −0.003 (−0.008, 0.013) | 0.002 (−0.004, 0.008) | +0.015 / +0.009 / +0.015 | −0.003 / −0.001 / −0.002 | −0.003 (−0.004, 0.009) | Dropped |
-| 2c | Depth-chart starter change (promoted / demoted vs prior 2 weeks) | 1a | −0.006 (0.002, 0.011) | +0.002 (−0.006, 0.001) | +0.001 (−0.004, 0.002) | 0.001 (−0.002, 0.003) | −0.003 / +0.001 / +0.003 | +0.000 / −0.001 / −0.000 | +0.001 (−0.003, 0.002) | Dropped |
-| 3a | Red-zone usage baselines (RZ targets, RZ carries, goal-line carries) | 1a | −0.003 (−0.004, 0.009) | −0.001 (−0.006, 0.008) | +0.004 (−0.009, 0.000) | −0.000 (−0.004, 0.004) | −0.005 / −0.001 / +0.009 | +0.000 / −0.000 / −0.000 | +0.001 (−0.004, 0.002) | Dropped |
-| 3b | Usage-first two-stage: predict carries, targets and RZ looks, then points | 1a | −0.008 (0.001, 0.015) | −0.001 (−0.007, 0.010) | −0.003 (−0.006, 0.012) | 0.004 (−0.000, 0.009) | −0.007 / −0.004 / +0.002 | −0.001 / −0.000 / −0.000 | −0.001 (−0.007, 0.008) | Dropped (CI includes 0) |
-| 4 | Role change: last-2-game snap/target/carry trend vs baseline, last-3 points vs baseline, team-change flag | 1a | −0.017 (0.001, 0.034) | −0.026 (0.011, 0.040) | −0.009 (−0.006, 0.021) | 0.017 (0.009, 0.026) | −0.002 / −0.018 / +0.004 | −0.001 / +0.006 / +0.001 | −0.006 (−0.003, 0.017) | **Kept** |
-| 5 | Team-specific QB→RB edge: RB residual by starting QB, shrunk n/(n+30) | 4 | +0.003 (−0.008, 0.002) | +0.001 (−0.006, 0.003) | −0.003 (−0.001, 0.007) | −0.001 (−0.003, 0.002) | +0.004 / +0.005 / +0.003 | −0.002 / −0.001 / −0.001 | +0.003 (−0.005, 0.000) | Dropped |
+| 1a | ECR OOS map + learned blend with model (graph multiplier after) | prod+graph | -0.072 (0.021, 0.127) | -0.048 (0.021, 0.075) | -0.077 (0.040, 0.114) | 0.066 (0.041, 0.090) | -0.093 / -0.072 / -0.125 | +0.020 / +0.014 / +0.030 | -0.104 (0.053, 0.161) | **Kept** |
+| 1b | ECR OOS map + learned blend, graph as a learned feature instead of a multiplier | 1a | +0.014 (-0.028, -0.002) | +0.010 (-0.019, -0.002) | +0.015 (-0.021, -0.010) | -0.013 (-0.019, -0.008) | +0.006 / -0.003 / -0.000 | +0.000 / -0.001 / -0.000 | +0.010 (-0.021, 0.000) | Dropped |
+| 2a | Vegas: implied total (all pos) + team spread | 1a | -0.007 (0.002, 0.013) | +0.004 (-0.009, 0.001) | +0.003 (-0.007, 0.001) | 0.000 (-0.003, 0.003) | -0.004 / +0.001 / +0.003 | -0.000 / -0.001 / -0.000 | -0.000 (-0.005, 0.005) | Dropped |
+| 2b | Final injury/practice status for all positions (Q, Limited, DNP, Doubtful; Q-inactive rows in training) | 1a | +0.001 (-0.010, 0.009) | -0.004 (-0.007, 0.016) | -0.003 (-0.008, 0.013) | 0.002 (-0.004, 0.008) | +0.015 / +0.009 / +0.015 | -0.003 / -0.001 / -0.002 | -0.003 (-0.004, 0.009) | Dropped |
+| 2c | Depth-chart starter change (promoted / demoted vs prior 2 weeks) | 1a | -0.003 (0.000, 0.006) | +0.004 (-0.007, -0.000) | +0.002 (-0.005, 0.001) | -0.001 (-0.003, 0.001) | -0.001 / +0.003 / +0.003 | -0.000 / -0.001 / -0.001 | +0.001 (-0.003, 0.001) | Dropped |
+| 3a | Red-zone usage baselines (rz targets, rz carries, goal-line carries) | 1a | -0.003 (-0.004, 0.009) | -0.001 (-0.006, 0.008) | +0.004 (-0.009, 0.000) | -0.000 (-0.004, 0.004) | -0.005 / -0.001 / +0.009 | +0.000 / -0.000 / -0.000 | +0.001 (-0.004, 0.001) | Dropped |
+| 3b | Usage-first two-stage (predict carries/targets/RZ looks, then points) | 1a | -0.008 (0.001, 0.015) | -0.001 (-0.007, 0.010) | -0.003 (-0.006, 0.012) | 0.004 (-0.000, 0.009) | -0.007 / -0.004 / +0.002 | -0.001 / -0.000 / -0.000 | -0.001 (-0.007, 0.008) | Dropped (CI includes 0) |
+| 4 | Role change: last-2 snap/target/carry trend, last-3 points vs baseline, team-change flag | 1a | -0.014 (-0.002, 0.031) | -0.021 (0.008, 0.034) | -0.008 (-0.004, 0.018) | 0.014 (0.006, 0.022) | +0.002 / -0.012 / +0.005 | -0.003 / +0.004 / +0.001 | -0.004 (-0.004, 0.013) | **Kept** |
+| 5 | Team-specific QB->RB edge (residual by starting QB, shrinkage k=30) | 1a+4 | +0.003 (-0.008, 0.001) | +0.001 (-0.006, 0.003) | -0.003 (-0.001, 0.007) | -0.001 (-0.003, 0.002) | +0.003 / +0.005 / +0.003 | -0.001 / -0.001 / -0.001 | +0.003 (-0.005, 0.000) | Dropped |
 
-Per-season CIs are shown for context. Only the pooled CI is part of the rule. Experiment 4 passes on the pooled CI and on point improvement in every holdout season, though its 2025-only CI includes 0.
+Experiment 4 passes on the pooled CI and on point improvement in every holdout season, though its 2023 and 2025 CIs on their own include 0.
 
 ### New stacked baseline (1a + 4) vs the old one and vs ECR
 
@@ -139,34 +141,32 @@ All evaluable rows:
 
 | Season | n | Raw trailing MAE | Prod+graph MAE (old) | **New stack MAE** | New stack RMSE | ρ old → new | MAE gain vs old (CI) |
 |---|---:|---:|---:|---:|---:|---|---|
-| 2023 | 6,245 | 3.731 | 3.714 | **3.621** | 5.203 | 0.633 → 0.654 | 0.093 (0.039, 0.152) |
-| 2024 | 6,176 | 3.819 | 3.791 | **3.715** | 5.355 | 0.633 → 0.655 | 0.076 (0.052, 0.103) |
-| 2025 | 6,143 | 3.882 | 3.794 | **3.705** | 5.339 | 0.614 → 0.647 | 0.089 (0.049, 0.129) |
-| 2023–25 | 18,564 | 3.810 | 3.766 | **3.680** | 5.299 | 0.627 → 0.652 | 0.086 (0.061, 0.112) |
-| 2026 wk 1–12 (OOS check) | 4,035 | 3.930 | 3.859 | **3.747** | 5.360 | 0.622 → 0.649 | 0.112 (0.052, 0.173) |
+| 2023 | 6,245 | 3.731 | 3.702 | **3.616** | 5.197 | 0.638 → 0.655 | 0.086 (0.032, 0.144) |
+| 2024 | 6,176 | 3.819 | 3.779 | **3.711** | 5.349 | 0.637 → 0.655 | 0.068 (0.044, 0.095) |
+| 2025 | 6,143 | 3.882 | 3.785 | **3.700** | 5.332 | 0.618 → 0.648 | 0.084 (0.046, 0.125) |
+| 2023–25 | 18,564 | 3.810 | 3.755 | **3.675** | 5.293 | 0.631 → 0.653 | 0.080 (0.055, 0.105) |
+| 2026 wk 1–12 (OOS check) | 4,035 | 3.930 | 3.852 | **3.744** | 5.354 | 0.626 → 0.650 | 0.108 (0.050, 0.167) |
 
-ECR-matched rows (pre-kickoff ranks only), with ECR on its **out-of-sample** points map:
+ECR-matched rows (pre-kickoff ranks only), ECR on its **out-of-sample** points map:
 
 | Season | n | ECR (OOS map) MAE / ρ | Old prod+graph MAE / ρ | **New stack MAE / ρ** | New − ECR MAE gain (CI) |
 |---|---:|---|---|---|---|
-| 2023 | 4,885 | 3.609 / 0.650 | 3.688 / 0.615 | **3.590** / 0.646 | 0.019 (0.003, 0.036) |
-| 2024 | 3,902 | 3.794 / 0.627 | 3.834 / 0.606 | **3.748** / 0.636 | 0.046 (0.015, 0.078) |
-| 2025 | 4,719 | 3.832 / 0.640 | 3.895 / 0.596 | **3.785** / 0.639 | 0.047 (0.018, 0.073) |
-| 2023–25 | 13,506 | 3.741 / 0.640 | 3.803 / 0.606 | **3.704** / 0.641 | 0.037 (0.021, 0.052) |
-| 2026 wk 1–12 | 3,525 | 3.824 / 0.643 | 3.913 / 0.614 | **3.792** / 0.643 | 0.032 (−0.004, 0.067) |
-
-On the same rows, the new stack beats ECR on MAE in every holdout season and ties it on rank correlation. The old model trailed ECR on both. ECR remains the main driver: most of the gain comes from 1a.
+| 2023 | 4,885 | 3.609 / 0.650 | 3.681 / 0.617 | **3.589** / 0.646 | 0.020 (0.003, 0.037) |
+| 2024 | 3,902 | 3.794 / 0.627 | 3.828 / 0.609 | **3.748** / 0.635 | 0.047 (0.016, 0.079) |
+| 2025 | 4,719 | 3.832 / 0.640 | 3.889 / 0.598 | **3.784** / 0.639 | 0.048 (0.017, 0.075) |
+| 2023–25 | 13,506 | 3.741 / 0.640 | 3.796 / 0.608 | **3.703** / 0.640 | 0.037 (0.021, 0.053) |
+| 2026 wk 1–12 | 3,525 | 3.824 / 0.643 | 3.909 / 0.616 | **3.791** / 0.642 | 0.032 (-0.002, 0.067) |
 
 By position, 2023–25 pooled:
 
 | Pos | n | Old MAE / ρ | New MAE / ρ | ECR-matched n | ECR (OOS) MAE / ρ | New on same rows MAE / ρ |
 |---|---:|---|---|---:|---|---|
-| QB | 1,900 | 6.350 / 0.482 | 6.157 / 0.526 | 1,289 | 6.145 / 0.467 | 6.116 / 0.471 |
+| QB | 1,900 | 6.242 / 0.498 | 6.113 / 0.529 | 1,289 | 6.145 / 0.467 | 6.109 / 0.470 |
 | RB | 4,550 | 3.959 / 0.730 | 3.909 / 0.745 | 3,321 | 4.103 / 0.736 | 4.021 / 0.741 |
 | WR | 7,465 | 3.774 / 0.644 | 3.668 / 0.667 | 5,479 | 3.715 / 0.679 | 3.678 / 0.679 |
 | TE | 4,649 | 2.509 / 0.651 | 2.462 / 0.670 | 3,417 | 2.522 / 0.678 | 2.527 / 0.672 |
 
-At TE, ECR is still slightly better on matched rows. At QB, the two are within 0.03 MAE.
+On the same rows, the new stack beats ECR on MAE in every holdout season and ties it on rank correlation. The old model trailed ECR on both. Most of the gain comes from 1a. At QB the stack and ECR are within 0.04 MAE; at TE ECR is still slightly better on matched rows.
 
 ### Start/sit hit rate
 
@@ -180,11 +180,11 @@ At TE, ECR is still slightly better on matched rows. At QB, the two are within 0
 | Pairs within | Ranking | 2023 | 2024 | 2025 | 2023–25 (pairs) | 2026 wk 1–12 |
 |---|---|---:|---:|---:|---:|---:|
 | 3 ranks | ECR | 0.522 | 0.528 | 0.531 | 0.527 (15,864) | 0.523 |
-| 3 ranks | Old prod+graph | 0.532 | 0.525 | 0.524 | 0.527 (15,868) | 0.528 |
-| 3 ranks | New stack | 0.520 | 0.525 | 0.533 | 0.526 (15,856) | 0.528 |
+| 3 ranks | Old prod+graph | 0.532 | 0.525 | 0.525 | 0.527 (15,869) | 0.528 |
+| 3 ranks | New stack | 0.520 | 0.525 | 0.533 | 0.526 (15,856) | 0.527 |
 | 10 ranks | ECR | 0.561 | 0.565 | 0.560 | 0.562 (46,608) | 0.565 |
-| 10 ranks | Old prod+graph | 0.562 | 0.563 | 0.556 | 0.560 (46,588) | 0.559 |
-| 10 ranks | New stack | 0.561 | 0.568 | 0.561 | 0.563 (46,607) | 0.570 |
+| 10 ranks | Old prod+graph | 0.562 | 0.565 | 0.556 | 0.561 (46,587) | 0.559 |
+| 10 ranks | New stack | 0.561 | 0.568 | 0.561 | 0.563 (46,607) | 0.569 |
 
 Close start/sit calls (within 3 ranks) are close to coin flips for every source, at about 52–53%. Within 10 ranks, all three land at about 56%. The new stack's MAE gain does not translate into a measurable start/sit edge over ECR; differences of this size are within noise.
 
@@ -196,14 +196,27 @@ Close start/sit calls (within 3 ranks) are close to coin flips for every source,
 - Add them to the point projection.
 - Report empirical coverage on the test rows.
 
-| Season | 50% interval coverage | Mean 50% width | 80% interval coverage | Mean 80% width |
+| Season | 50% coverage | Mean 50% width | 80% coverage | Mean 80% width |
 |---|---:|---:|---:|---:|
 | 2023 | 0.501 | 5.3 | 0.806 | 11.2 |
-| 2024 | 0.496 | 5.4 | 0.799 | 11.3 |
+| 2024 | 0.496 | 5.4 | 0.800 | 11.3 |
 | 2025 | 0.497 | 5.5 | 0.798 | 11.3 |
 | 2026 wk 1–12 | 0.504 | 5.5 | 0.792 | 11.3 |
 
-Coverage is on target for RB/WR/TE (0.49–0.52 at 50%, 0.78–0.81 at 80%). QB intervals are slightly too narrow in the holdouts: 2023–25 coverage is 0.475 at 50% and 0.765 at 80%, with mean widths of 9.4 and 18.4 points. Per-position rows are in `out/experiments_intervals.csv`.
+pooled 2023-25 by pos: QB 0.475/0.767 (widths 9.3/18.4); RB 0.507/0.807 (widths 5.8/12.1); WR 0.495/0.804 (widths 5.4/11.4); TE 0.505/0.805 (widths 3.4/7.4); ALL 0.498/0.801 (widths 5.4/11.3)
+
+Coverage is on target for RB/WR/TE. QB intervals are slightly too narrow in the holdouts (see the pooled QB line). Per-position rows are in `out/experiments_intervals.csv`. Production does not emit intervals yet.
+
+### Production status
+
+Promoted Dec 11 2026 (`ffgraph/stack.py`, called from `week.run`). `calib.apply` still produces the previous calibrated baseline (kept as `base_cal`); `stack.apply` then replaces `base` for QB/RB/WR/TE; the injury-graph multiplier is applied afterwards exactly as before.
+
+- **ECR input:** the FantasyPros weekly position pages `week.run` already reads, using `rank_ave` (average expert rank), which is the same quantity as the archive's `ecr`. Players without a rank on the page fall back to the same model without ECR terms. If no pages are found, the whole run falls back to that no-ECR model and prints a warning.
+- **Training window:** 2022 through the previous week (same as the experiments, so the measured numbers apply), refit on every run.
+- **Kickers (K1)** keep `calib.apply_k` and are not touched by the stack. **QB new-starter seed (N1)** stays a QB feature (`x_seed`) in both train and apply; with N1 on, the stack's QB MAE is lower than with N1 off in every holdout (6.113 vs 6.157 pooled 2023–25).
+- **Rollback:** set `FFGRAPH_STACK=0` (or `stack.STACK = False`) to restore the previous calibrated baseline.
+- **Parity:** `stack.fit` / `stack.predict` reproduce the experiment harness predictions exactly (max difference 0.0 on 2025 wk 9, 2026 wk 7 and wk 12).
+- **Side effect:** the model now embeds ECR, so “model vs ECR” disagreement flags (`rank_diff`) shrink by design. The graph-only move (`graph_rank_move`) is unchanged.
 
 ### Data gaps found
 
@@ -236,7 +249,7 @@ Adding the graph’s point delta to in-sample ECR-implied points on affected, EC
 - In the production headline tables, the ECR-to-points conversion is fit in-sample on the test season, so that ECR MAE is a best-case reading of the ranks. The experiments section uses an out-of-sample map and blanks post-kickoff ranks.
 - The DynastyProcess archive does not include every week (no 2025 week 1; 2024 starts in week 4). Week assignment uses that season’s first regular-season kickoff from the nflverse schedule.
 - Kickers are only in the graph backtest; DST has no projection at all.
-- Prediction intervals and a start/sit hit rate are measured for the research stack (see the experiments section). Production does not emit intervals yet.
+- Prediction intervals and a start/sit hit rate are measured for the stack (see the experiments section). Production does not emit intervals yet.
 - Feature blocks were chosen by holdout tests (see [`ffgraph/README.md`](ffgraph/README.md)); quoting those older incremental tables without re-running them would drift as `FEATS` changes. The numbers in this file supersede them for the current production model.
 
 ## Commands to reproduce

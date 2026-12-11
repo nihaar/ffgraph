@@ -1,7 +1,7 @@
 """Weekly run: current injury report -> OUT set -> graph-adjusted projections -> compare to FantasyPros ECR."""
 import os, re, json, glob, sys, warnings, datetime
 import numpy as np, pandas as pd, requests
-from . import resid2, data, model, graph, resid, backtest, calib, config, fetch
+from . import resid2, data, model, graph, resid, backtest, calib, stack, config, fetch
 from .names import norm, FP_TEAM
 warnings.filterwarnings("ignore")
 OUT = os.path.join(data.ROOT, "out")
@@ -125,8 +125,22 @@ def run(season=None, week=8, espn_path=None, extra_out=(), tag="", fp_glob=None,
     ov = os.path.join(data.RAW, f"qb_starters_{season}_w{week:02d}.json")
     if os.path.exists(ov):
         qb_start.update(json.load(open(ov)))
-    cur = calib.apply(calib.add_features(cur, hist, season, week, opp=True, qids=q_ids, qb_start=qb_start),
-                      calib.fit_for(season, week))
+    ecr_tried = False
+    if fp_glob is None and ecr:
+        ecr_tried = True
+        paths = fetch.fetch_fp(week)
+        if paths:
+            fp_glob = os.path.join(fetch.FP_DIR, f"week{week:02d}_{{p}}.html"); k_path = paths["k"]
+    live_ecr = stack.load_ecr(fp_glob) if (stack.STACK and fp_glob) else None
+    if stack.STACK and live_ecr is None:
+        print("[week] WARNING: no FantasyPros ECR pages found; stack runs without the ECR terms (model-only fit)")
+    # Dec 2026 production stack (ACCURACY.md, experiments 1a + 4): ECR base + learned blend + role-change features.
+    # `cur_f` = raw trailing base + x_* features; calib.apply gives the previous calibrated baseline (kept as base_cal);
+    # stack.apply then replaces `base` for QB/RB/WR/TE. K keeps calib.apply_k below; the graph multiplies base later.
+    cur_f = calib.add_features(cur, hist, season, week, opp=True, qids=q_ids, qb_start=qb_start)
+    cur = calib.apply(cur_f, calib.fit_for(season, week))
+    cur = stack.apply(cur, cur_f, live_ecr, season, week)
+    cur = calib.apply_k(cur, season, week)   # kicker calibration (Dec 8 2026, Week 13 review)
     # map ESPN injury rows to gsis via normalized name restricted to team's current roster
     cur["nk"] = cur.name.map(norm)
     espn_team = ESPN_TEAM
@@ -183,7 +197,7 @@ def run(season=None, week=8, espn_path=None, extra_out=(), tag="", fp_glob=None,
         pri.to_csv(os.path.join(OUT, f"role_priors_{season}_w{week:02d}.csv"), index=False)
     # FantasyPros ECR compare
     fps = []
-    if fp_glob is None and ecr:
+    if fp_glob is None and ecr and not ecr_tried:
         paths = fetch.fetch_fp(week)
         if paths:
             fp_glob = os.path.join(fetch.FP_DIR, f"week{week:02d}_{{p}}.html"); k_path = paths["k"]
