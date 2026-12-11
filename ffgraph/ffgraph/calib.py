@@ -33,6 +33,13 @@ FEATS = {"WR": ["base", "tgt_b", "snap_b"], "TE": ["base", "tgt_b", "snap_b", "x
 PRE_WK12_FEATS = {"WR": ["base", "tgt_b", "snap_b"], "TE": ["base", "tgt_b", "snap_b", "x_imp"],
                   "RB": ["base", "car_b", "tgt_b", "x_dvp_pts", "x_imp"], "QB": ["base", "imp", "x_dvp_epa", "x_q"]}
 SEED_K, SEED_PRIOR = 3, 14.0
+# Dec 8 2026 (Week 13 post-mortem, /workspace/accuracy/week13_review.md): x_seed also applies to a this-week starter whose
+# trailing window (his last 8 active games) contains any game he did not start (relief/backup appearances drag the
+# points baseline down; e.g. Rudolph W13: base 3.1, seed 13.3, actual 13.6). Walk-forward QB MAE 2025 6.615 -> 6.496,
+# 2026 wk1-13 6.151 -> 6.061, weekly Spearman up in both, pooled gain CI [0.03, 0.18] (accuracy/exp_wk13.py, N1).
+# SEED_CONTAM = False restores the Week-12 rule (new starters only).
+SEED_CONTAM = True
+SEED_WINDOW = 8
 # Nov 17 2026 (Week 10 post-mortem, /workspace/accuracy/week10_review.md): added x_imp (raw base x team implied-total
 # deviation) for RB and TE, and x_q (raw base x listed Questionable on the final injury report) for QB. Each passed
 # both walk-forward checks (fit 2023-24 -> 2025; fit 2023-25 -> 2026 wk 1-10) with a pooled bootstrap CI excluding 0.
@@ -104,6 +111,26 @@ def depth_qb1(season):
     return {t: list(g.gsis_id) for t, g in q.groupby("team")}
 
 
+def _qb_active_games():
+    """{gsis_id: sorted array of ord (season*100+week)} for every active QB game in ptg (2022+)."""
+    if "act" in _STMEMO:
+        return _STMEMO["act"]
+    a = pd.read_parquet(os.path.join(data.PROC, "ptg.parquet"), columns=["season", "week", "gsis_id", "pos", "active"])
+    a = a[a.active & (a.pos == "QB")].drop_duplicates(["season", "week", "gsis_id"])
+    a["ord"] = a.season * 100 + a.week
+    _STMEMO["act"] = {g: np.sort(x.ord.values) for g, x in a.groupby("gsis_id")}
+    return _STMEMO["act"]
+
+
+def _contaminated(g, o, st_keys, act_by_qb):
+    """True if any of QB g's last SEED_WINDOW active games before ord o was a game he did not start."""
+    a = act_by_qb.get(g)
+    if a is None:
+        return False
+    a = a[a < o][-SEED_WINDOW:]
+    return any((x // 100, x % 100, g) not in st_keys for x in a)
+
+
 def add_seed(df, qb_start=None):
     """x_seed for QB rows (0 elsewhere). qb_start: {team: starter gsis} for weeks with no pbp yet (target week)."""
     df["x_seed"] = 0.0
@@ -114,6 +141,8 @@ def add_seed(df, qb_start=None):
     key = {(a, b, c): g for a, b, c, g in zip(st.season, st.week, st.team, st.starter)}
     by_team = {t: g for t, g in st.groupby("team")}
     by_qb = {q: g for q, g in st.groupby("starter")}
+    st_keys = set(zip(st.season, st.week, st.starter))
+    act_by_qb = _qb_active_games() if SEED_CONTAM else {}
     qb_start = qb_start or {}
     vals = []
     for s, w, t, g, b in zip(df.loc[m, "season"], df.loc[m, "week"], df.loc[m, "team"], df.loc[m, "gsis_id"], df.loc[m, "base"]):
@@ -123,7 +152,7 @@ def add_seed(df, qb_start=None):
             vals.append(0.0); continue
         tt = by_team.get(t)
         prev = set(tt[tt.ord < o].tail(2).starter) if tt is not None else set()
-        if g in prev:
+        if g in prev and not (SEED_CONTAM and _contaminated(g, o, st_keys, act_by_qb)):
             vals.append(0.0); continue
         h = by_qb.get(g)
         h = h[h.ord < o] if h is not None else None
@@ -293,3 +322,54 @@ def fit_for(season, week):
         r = pd.concat([r, add_extra(add_opp(qr))], ignore_index=True)
     r = r[(r.season < season) | (r.week < week)]
     return fit(r)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Kicker calibration (Dec 8 2026, Week 13 post-mortem, /workspace/accuracy/week13_review.md, exp_wk13_k.py K1).
+# Production K was the raw trailing points baseline. A walk-forward OLS half ~ base (n_games >= 3) shrinks it toward
+# the league mean: K MAE 2025 4.078 -> 3.882, 2026 wk1-13 3.938 -> 3.781, pooled gain CI [0.071, 0.281]; ranks
+# unchanged (monotone). Adding Vegas implied total (x_imp) helped Spearman but not 2026 MAE, so it was not kept.
+K_CALIB = True
+K_MIN_GAMES = 3
+KCACHE = os.path.join(data.PROC, "calib_krows.parquet")
+
+
+def build_k_rows(seasons=(2023, 2024, 2025, 2026), force=False):
+    from . import model
+    if os.path.exists(KCACHE) and not force:
+        r = pd.read_parquet(KCACHE)
+        if set(seasons) <= set(r.season.unique()):
+            return r[r.season.isin(seasons)]
+    d, _ = data.build()
+    out = []
+    for s in seasons:
+        for w in range(1, 19):
+            cur = d[(d.season == s) & (d.week == w) & (d.pos == "K") & d.active]
+            if cur.empty:
+                continue
+            hist = d[((d.season == s) & (d.week < w)) | (d.season == s - 1)]
+            b, _ = model.baseline(hist, season=s)
+            out.append(cur[["season", "week", "team", "gsis_id", "name", "half"]].merge(b, left_on="gsis_id", right_index=True))
+    r = pd.concat(out, ignore_index=True)
+    r.to_parquet(KCACHE)
+    return r
+
+
+def fit_k(season, week):
+    r = build_k_rows(tuple(range(2023, season + 1)))
+    r = r[(r.n_games >= K_MIN_GAMES) & r.base.notna() & ((r.season < season) | (r.week < week))]
+    return np.linalg.lstsq(_X(r, ["base"]), r.half.values, rcond=None)[0]
+
+
+def apply_k(cur, season, week):
+    """Replace base for K rows with >= K_MIN_GAMES baseline games by the calibrated value (base_raw keeps the raw)."""
+    if not K_CALIB:
+        return cur
+    cur = cur.copy()
+    if "base_raw" not in cur:
+        cur["base_raw"] = cur.base
+    m = (cur.pos == "K") & cur.base.notna() & (cur.n_games >= K_MIN_GAMES)
+    if m.any():
+        b = fit_k(season, week)
+        cur.loc[m, "base"] = np.clip(_X(cur.loc[m], ["base"]) @ b, 0, None)
+    return cur

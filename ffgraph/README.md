@@ -317,3 +317,7 @@ Same walk-forward rule (A: fit 2023-24 -> test 2025; B: fit 2023-25 -> test 2026
 
 **Ops:** nflverse Week 13 weekly rosters weren't published on Tue Dec 1, so the Week 12 roster was carried forward into `roster_weekly_2026.parquet` (CUT/RET/TRD/EXE dropped) for the Week 13 freeze. The next `data.download()` replaces it.
 Week 13 frozen projections: `/workspace/accuracy/snapshots/week13_projections.csv` (read-only). Burrow is Questionable on Tuesday, so `x_q` makes his number provisional.
+
+## Production stack (Dec 11 2026)
+
+`ffgraph/stack.py` replaces the QB/RB/WR/TE calibrated baseline in `week.run` with the stack validated in [`ACCURACY.md`](../ACCURACY.md) (experiments 1a + 4): a per-position OLS on the `calib.FEATS` features, role-change terms (last-2-game snap/target/carry trend vs baseline, last-3 points vs baseline, team change) and log(ECR) from the saved FantasyPros weekly pages. Players without a published rank use the same model without ECR terms. The injury-graph multiplier is applied afterwards, as before; kickers keep the Week-13 K1 shrinkage and QB keeps the N1 new-starter seed. `FFGRAPH_STACK=0` restores the previous baseline. The previous calibrated value stays in the `base_cal` column of `out/week<NN>_<season>_projections.csv`, the ECR used in `ecr`.

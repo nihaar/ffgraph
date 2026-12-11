@@ -176,13 +176,15 @@ def ecr_all():
     return e[pre].drop(columns=["gameday", "sd"])
 
 
-def history_features(keys):
-    """Trailing red-zone usage, last-2/3 game usage and team-change flag for each (season, week) in keys."""
+def history_features(keys, rz=True):
+    """Trailing red-zone usage (rz=True only), last-2/3 game usage and last team for each (season, week) in keys.
+    stack.py calls it with rz=False (the red-zone features were dropped, so production skips the play-by-play read)."""
     d = _ptg()
-    rz = redzone_counts()
-    d = d.merge(rz, on=["season", "week", "gsis_id"], how="left")
-    for c in ["rz_tgt", "rz_car", "gl_car"]:
-        d[c] = d[c].fillna(0)
+    rzc = ["rz_tgt", "rz_car", "gl_car"] if rz else []
+    if rz:
+        d = d.merge(redzone_counts(), on=["season", "week", "gsis_id"], how="left")
+        for c in rzc:
+            d[c] = d[c].fillna(0)
     d["off_pct"] = d.off_pct.fillna(0)
     out = []
     for (s, w), g in keys.groupby(["season", "week"]):
@@ -190,10 +192,11 @@ def history_features(keys):
         hist = hist[hist.gsis_id.isin(set(g.gsis_id))]
         if not hist.active.any():
             continue
-        t = _trail(hist, ["rz_tgt", "rz_car", "gl_car"], s)
         l2 = _last(hist, ["off_pct", "targets", "carries"], 2)
         l3 = _last(hist, ["half"], 3)[["half_l3"]]
-        f = t.join(l2, how="outer").join(l3, how="outer")
+        f = l2.join(l3, how="outer")
+        if rz:
+            f = _trail(hist, rzc, s).join(f, how="outer")
         f["season"], f["week"] = s, w
         out.append(f.reset_index().rename(columns={"index": "gsis_id"}))
     return pd.concat(out, ignore_index=True)
