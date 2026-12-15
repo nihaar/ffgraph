@@ -22,6 +22,14 @@ from . import experiments as E
 from .names import norm
 
 STACK = os.environ.get("FFGRAPH_STACK", "1") != "0"
+# Week-14 review (Dec 15 2026, /workspace/accuracy/week14_review.md, exp_wk14_n5c.py "N5c"): the RB fit also gets
+# x_vac_car = carries vacated by same-team players who are inactive that week (trailing carries of anyone with a role,
+# active for the team in one of its last 3 games), split by trailing carry share among the active RBs. It is a
+# TRAINING CONTROL ONLY: predictions are made with x_vac_car = 0 and the injury graph still prices absences. Without it
+# the role-change terms (d_snap) absorb "teammate out" spikes and over-project RBs whose teammate returns.
+# Walk-forward RB MAE through this code (verify_prod_wk14.py, 2022+ window): 2025 3.999 -> 3.929, 2026 wk1-14
+# 3.989 -> 3.933 (wk1-13 -0.056, wk14 -0.059); Spearman +.002 / -.001; pooled CI [0.050, 0.072] with the graph. VAC_CONTROL = False (env FFGRAPH_VAC=0) restores the Dec 11 stack.
+VAC_CONTROL = os.environ.get("FFGRAPH_VAC", "1") != "0"
 POS = ("QB", "RB", "WR", "TE")
 TRAIN_FROM = 2022            # experiments trained from 2022 (so 2023 could be a holdout); keep the same window
 ROLE_X = {"QB": ["d_snap", "d_pts3", "x_tm"],
@@ -31,8 +39,60 @@ ROLE_X = {"QB": ["d_snap", "d_pts3", "x_tm"],
 
 
 def feats():
-    """Feature columns per position: the current production ``calib.FEATS`` plus the role-change terms."""
-    return {p: list(calib.FEATS[p]) + [c for c in ROLE_X[p] if c not in calib.FEATS[p]] for p in POS}
+    """Feature columns per position: the current production ``calib.FEATS`` plus the role-change terms
+    (+ the RB training control x_vac_car when VAC_CONTROL)."""
+    f = {p: list(calib.FEATS[p]) + [c for c in ROLE_X[p] if c not in calib.FEATS[p]] for p in POS}
+    if VAC_CONTROL:
+        f["RB"] = f["RB"] + ["x_vac_car"]
+    return f
+
+
+def _trail_vol(hist, ids, season, n=8, decay=0.85, prior_w=0.6):
+    """Trailing carries / targets per game with model.baseline's weights."""
+    a = hist[hist.active & hist.gsis_id.isin(ids)].sort_values(["gsis_id", "season", "week"])
+    a = a.groupby("gsis_id").tail(n).copy()
+    a["w"] = decay ** a.groupby("gsis_id").cumcount(ascending=False)
+    a.loc[a.season < season, "w"] *= prior_w
+    a["wc"], a["wt"] = a.w * a.carries.fillna(0), a.w * a.targets.fillna(0)
+    g = a.groupby("gsis_id")[["w", "wc", "wt"]].sum()
+    return pd.DataFrame(dict(vcar=g.wc / g.w, vtgt=g.wt / g.w))
+
+
+def add_vac(rows):
+    """x_vac_car for training rows (season, week, team, gsis_id, pos, car_b, qrow): see VAC_CONTROL."""
+    d = pd.read_parquet(os.path.join(data.PROC, "ptg.parquet"))
+    d = d[d.pos.isin(["RB", "WR", "TE"])]
+    vac = []
+    for (s, w), _ in rows.groupby(["season", "week"]):
+        cs = d[(d.season == s) & (d.week < w)]
+        if cs.empty:
+            continue
+        last3 = cs.groupby("team").tgi.apply(lambda x: set(sorted(x.unique())[-3:]))
+        rec = cs[cs.active]
+        rec = rec[np.array([g in last3.get(t, ()) for t, g in zip(rec.team, rec.tgi)], dtype=bool)]
+        cur = d[(d.season == s) & (d.week == w)]
+        inact = cur[~cur.active][["team", "gsis_id"]]
+        c = inact.merge(rec[["team", "gsis_id"]].drop_duplicates(), on=["team", "gsis_id"])
+        if c.empty:
+            continue
+        hist = d[((d.season == s) & (d.week < w)) | (d.season == s - 1)]
+        tv = _trail_vol(hist, set(c.gsis_id), s)
+        c = c.merge(tv, left_on="gsis_id", right_index=True)
+        c = c[(c.vcar >= 5) | (c.vtgt >= 3)]
+        if len(c):
+            vac.append(c.groupby("team").vcar.sum().rename("vac_car").reset_index().assign(season=s, week=w))
+    rows = rows.drop(columns=["vac_car", "x_vac_car"], errors="ignore")
+    if vac:
+        rows = rows.merge(pd.concat(vac), on=["season", "week", "team"], how="left")
+    else:
+        rows["vac_car"] = np.nan
+    rows["vac_car"] = rows.vac_car.fillna(0.0)
+    act = rows[(rows.qrow == 0) & (rows.pos == "RB")]
+    tot = act.groupby(["season", "week", "team"]).car_b.sum().rename("_tm_carb")
+    rows = rows.merge(tot, left_on=["season", "week", "team"], right_index=True, how="left")
+    rows["x_vac_car"] = np.where(rows.pos == "RB", rows.vac_car * rows.car_b.fillna(0) / rows._tm_carb.replace(0, np.nan), 0.0)
+    rows["x_vac_car"] = rows.x_vac_car.fillna(0.0)
+    return rows.drop(columns=["_tm_carb"])
 
 
 def add_role_features(df):
@@ -69,6 +129,8 @@ def train_pool(season, week):
     rows["nk"] = rows.name.map(norm)
     rows = rows.merge(E.ecr_all(), on=["season", "week", "nk", "team", "pos"], how="left")
     rows = add_ecr_terms(rows)
+    if VAC_CONTROL:
+        rows = add_vac(rows)
     return add_role_features(rows).reset_index(drop=True)
 
 
@@ -86,6 +148,7 @@ def predict(te, co):
     """Stack projection (before the injury-graph multiplier) for rows `te` that carry the raw features, role features
     and `ecr` (NaN when the player has no published rank). Positions without a fitted model return NaN."""
     out = pd.Series(np.nan, index=te.index)
+    te = te.assign(x_vac_car=0.0)      # VAC_CONTROL: training control only, never applied at prediction
     for p in POS:
         tep = te[te.pos == p]
         if len(tep) == 0 or co[p][0] is None:

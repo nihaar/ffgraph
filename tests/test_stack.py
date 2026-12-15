@@ -49,6 +49,20 @@ class StackTests(unittest.TestCase):
         self.assertFalse(out["stack"].any())
         self.assertEqual(list(out.base_cal), [10.0, 8.0])
 
+    def test_vac_control_is_training_only(self):
+        """N5c (Week 14 review): x_vac_car is an RB training feature, but predict() must ignore its value."""
+        if not stack.VAC_CONTROL:
+            self.skipTest("FFGRAPH_VAC=0")
+        self.assertIn("x_vac_car", stack.feats()["RB"])
+        for p in ("QB", "WR", "TE"):
+            self.assertNotIn("x_vac_car", stack.feats()[p])
+        d = synth(); d["x_vac_car"] = 3.0
+        co = stack.fit(d.iloc[:3600])
+        te = d.iloc[3600:].copy()
+        p0 = stack.predict(te, co)
+        te["x_vac_car"] = 25.0
+        pd.testing.assert_series_equal(p0, stack.predict(te, co))
+
 
 if __name__ == "__main__":
     unittest.main()

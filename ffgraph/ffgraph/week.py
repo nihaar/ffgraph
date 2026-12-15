@@ -78,6 +78,21 @@ def train_betas(season, week):
 
 V2_USE = ("R", "T", "A", "P")
 FALLBACK_ROLES = False  # model.fallback_roles: tested, did NOT hold on the 2025 holdout (README "Fallback roles")
+BENCH_RESPECT_STARTER = True   # Week-14 fix: the backup-QB bench rule never zeroes the week's expected starter
+
+
+def backup_qb_bench(adj, prim, out_ids, qb_start):
+    """Boolean mask of `adj` rows zeroed by the backup-QB bench rule: a QB who is this week's QB1 by role but is not
+    the team's primary (healthy-season) QB1, while that primary QB1 is active. With BENCH_RESPECT_STARTER the week's
+    depth-chart / announced starter (`qb_start`, the same signal x_seed uses) is never benched.
+    Week-14 fix (Dec 15 2026): W14 IND: Richardson (started, 26.5 pts) was zeroed because primary_roles named Riley
+    Leonard (no 2026 snaps) QB1. Historical check 2023-26 (accuracy/qb_bench_check_wk14.py): wrong benches 57 -> 9 of 101.
+    """
+    back_qb1 = {t for t, g in adj.gsis_id.groupby(adj.team) for x in g if prim.get(x) == "QB1" and x not in out_ids}
+    bench = (adj.pos == "QB") & (adj.role == "QB1") & (adj.gsis_id.map(prim) != "QB1") & adj.team.isin(back_qb1)
+    if BENCH_RESPECT_STARTER:
+        bench &= adj.gsis_id != adj.team.map(qb_start)
+    return bench
 
 
 def train_betas_v2(season, week):
@@ -183,8 +198,7 @@ def run(season=None, week=8, espn_path=None, extra_out=(), tag="", fp_glob=None,
     adj["raw_split_adj"] = raw.adj.values
     adj.loc[adj.is_out, ["adj", "adj_v2", "raw_split_adj"]] = 0.0
     # backup QB who started during the starter's absence goes back to the bench when the primary QB1 is active
-    back_qb1 = {t for t, g in adj.gsis_id.groupby(adj.team) for x in g if prim.get(x) == "QB1" and x not in out_ids}
-    bench = (adj.pos == "QB") & (adj.role == "QB1") & (adj.gsis_id.map(prim) != "QB1") & adj.team.isin(back_qb1)
+    bench = backup_qb_bench(adj, prim, out_ids, qb_start)
     adj.loc[bench, ["adj", "adj_v2", "raw_split_adj"]] = 0.0
     adj.loc[bench, "drivers"] = "benched: primary QB1 active"
     if len(recs):
